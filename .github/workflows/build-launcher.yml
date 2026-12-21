@@ -1,15 +1,10 @@
 name: Build Launcher APK
 
-# Builds the CleanYourTV launcher with application id com.android.launcher and
-# uploads the APK as artifact "Launcher" (Launcher.apk inside).
+# Builds the CleanYourTV launcher with its default settings (application id
+# com.gathin.tvhome, APK app-release.apk) and uploads it as artifact
+# "launcher-apk". Fork-only workflow (upstream policy: no APK artifacts/workflow PRs).
 #
-# - Application id: com.android.launcher, set with -PlauncherApplicationId.
-#   Java classes stay in com.gathin.tvhome, so the HOME component reads
-#   com.android.launcher/com.gathin.tvhome.MainActivity.
-# - Release build stays signed with the debug key (upstream default), so it
-#   sideloads over ADB. Every fresh runner makes a new debug keystore: uninstall
-#   an older build before installing a newer one.
-# - Fork-only workflow (upstream policy: no APK artifacts/workflow PRs).
+# Trigger: push to main touching launcher/** or this file, or manual "Run workflow".
 
 on:
   workflow_dispatch:
@@ -24,7 +19,7 @@ permissions:
 
 jobs:
   build:
-    name: Build Launcher (com.android.launcher)
+    name: Build Launcher (default)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -40,28 +35,26 @@ jobs:
         working-directory: launcher
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon testReleaseUnitTest lintRelease assembleRelease -PlauncherApplicationId=com.android.launcher
-      - name: Rename to Launcher.apk, verify application id and size
+          ./gradlew --no-daemon testReleaseUnitTest lintRelease assembleRelease
+      - name: Verify application id and size
         run: |
-          src=launcher/app/build/outputs/apk/release/app-release.apk
-          cp "$src" Launcher.apk
-          pkg=$("$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging Launcher.apk | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -n 1)
+          apk=launcher/app/build/outputs/apk/release/app-release.apk
+          pkg=$("$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging "$apk" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -n 1)
           echo "application id: $pkg"
-          test "$pkg" = "com.android.launcher" || { echo "::error::expected com.android.launcher, got $pkg"; exit 1; }
-          size=$(stat -c %s Launcher.apk)
-          echo "Launcher.apk: $((size / 1024)) KB"
+          test "$pkg" = "com.gathin.tvhome" || { echo "::error::expected com.gathin.tvhome, got $pkg"; exit 1; }
+          size=$(stat -c %s "$apk")
+          echo "app-release.apk: $((size / 1024)) KB"
           test "$size" -lt 655360 || { echo "::error::APK is over 640 KB; the launcher targets 1 GB TVs, keep it small"; exit 1; }
           {
-            echo "### Launcher.apk"
+            echo "### app-release.apk"
             echo ""
             echo "- application id: \`$pkg\`"
-            echo "- Java classes: \`com.gathin.tvhome\`"
-            echo "- HOME component: \`$pkg/com.gathin.tvhome.MainActivity\`"
+            echo "- HOME component: \`$pkg/.MainActivity\`"
             echo "- size: $((size / 1024)) KB"
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: Launcher
-          path: Launcher.apk
+          name: launcher-apk
+          path: launcher/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
